@@ -48,7 +48,7 @@ jobs:
           git checkout -b "$BRANCH"
 
           PROMPT="Implement GitHub Issue #${ISSUE_NUM}: ${ISSUE_TITLE}. Details: ${ISSUE_BODY}. Keep changes minimal and clean."
-          aider --model gemini/gemini-2.5-pro --yes-always --auto-commits --message "$PROMPT"
+          aider --model gemini/gemini-3.8-flash --yes-always --auto-commits --message "$PROMPT"
 
           git push origin "$BRANCH"
           gh pr create --title "Bot: ${ISSUE_TITLE} (#${ISSUE_NUM})" --body "Automated attempt for #${ISSUE_NUM}. Please review the diff before merging." --base main --head "$BRANCH"
