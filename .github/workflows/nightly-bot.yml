@@ -1,0 +1,55 @@
+name: Nightly Coding Bot
+
+on:
+  schedule:
+    # Runs every night at 2:00 AM UTC
+    - cron: '0 2 * * *'
+  workflow_dispatch: # Lets you trigger it manually from your phone anytime
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  code-overnight:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Aider coding agent
+        run: pip install aider-chat
+
+      - name: Find first bot-ready issue & implement
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          ISSUE_JSON=$(gh issue list --label "bot-ready" --state open --limit 1 --json number,title,body)
+          ISSUE_NUM=$(echo "$ISSUE_JSON" | jq -r '.[0].number // empty')
+
+          if [ -z "$ISSUE_NUM" ]; then
+            echo "No bot-ready issues found. Going back to sleep."
+            exit 0
+          fi
+
+          ISSUE_TITLE=$(echo "$ISSUE_JSON" | jq -r '.[0].title')
+          ISSUE_BODY=$(echo "$ISSUE_JSON" | jq -r '.[0].body')
+          BRANCH="bot/issue-${ISSUE_NUM}"
+
+          git config user.name "Nightly Bot"
+          git config user.email "bot@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+
+          PROMPT="Implement GitHub Issue #${ISSUE_NUM}: ${ISSUE_TITLE}. Details: ${ISSUE_BODY}. Keep changes minimal and clean."
+          aider --model gemini/gemini-2.5-pro --yes-always --auto-commits --message "$PROMPT"
+
+          git push origin "$BRANCH"
+          gh pr create --title "Bot: ${ISSUE_TITLE} (#${ISSUE_NUM})" --body "Automated attempt for #${ISSUE_NUM}. Please review the diff before merging." --base main --head "$BRANCH"
+          gh issue edit "$ISSUE_NUM" --remove-label "bot-ready"
