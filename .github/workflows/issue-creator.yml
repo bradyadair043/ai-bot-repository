@@ -1,0 +1,59 @@
+name: AI Issue Creator
+
+on:
+  schedule:
+    # Runs at 1:00 AM UTC (1 hour before your Nightly Coding Bot)
+    - cron: '0 1 * * *'
+  workflow_dispatch: # Lets you trigger it manually from your phone anytime
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  create-issue:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Generate and create a bot-ready issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          # Avoid piling up duplicates if you already have open bot-ready issues
+          OPEN_COUNT=$(gh issue list --label "bot-ready" --state open --json number --jq 'length')
+          if [ "$OPEN_COUNT" -ge 3 ]; then
+            echo "Already have $OPEN_COUNT bot-ready issues queued. Skipping."
+            exit 0
+          fi
+
+          # Grab a quick snapshot of files in the repo and recent issues
+          FILES=$(find . -maxdepth 3 -not -path '*/.*' | head -n 50)
+          EXISTING=$(gh issue list --state all --limit 10 --json title --jq '.[].title')
+
+          # Ask Gemini for one small, concrete task in JSON format
+          PROMPT=$(jq -n --arg files "$FILES" --arg existing "$EXISTING" '{
+            contents: [{
+              parts: [{
+                text: ("You are a senior engineer. Given these repository files:\n" + $files + "\n\nAnd these recent issues (do not duplicate them):\n" + $existing + "\n\nPropose ONE small, concrete, self-contained coding task or improvement. Respond with ONLY valid JSON containing \"title\" and \"body\" keys.")
+              }]
+            }],
+            generationConfig: { responseMimeType: "application/json" }
+          }')
+
+          RESPONSE=$(curl -s -X POST \
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${GEMINI_API_KEY}" \
+            -H "Content-Type: application/json" \
+            -d "$PROMPT")
+
+          TITLE=$(echo "$RESPONSE" | jq -r '.candidates[0].content.parts[0].text | fromjson | .title // empty')
+          BODY=$(echo "$RESPONSE" | jq -r '.candidates[0].content.parts[0].text | fromjson | .body // empty')
+
+          if [ -z "$TITLE" ]; then
+            echo "Failed to parse Gemini response: $RESPONSE"
+            exit 1
+          fi
+
+          gh issue create --title "$TITLE" --body "$BODY" --label "bot-ready"
