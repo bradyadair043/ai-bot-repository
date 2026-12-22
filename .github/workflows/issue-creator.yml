@@ -34,10 +34,14 @@ jobs:
           EXISTING=$(gh issue list --state all --limit 10 --json title --jq '.[].title')
 
           # Ask Gemini for one small, concrete task in JSON format
-          PROMPT=$(jq -n --arg files "$FILES" --arg existing "$EXISTING" '{
+          ROADMAP=$(cat ROADMAP.md 2>/dev/null || echo "No ROADMAP.md found.")
+          FILES=$(find . -maxdepth 3 -not -path '*/.*' | head -n 50)
+          EXISTING=$(gh issue list --state all --limit 15 --json title --jq '.[].title')
+
+          PROMPT=$(jq -n --arg roadmap "$ROADMAP" --arg files "$FILES" --arg existing "$EXISTING" '{
             contents: [{
               parts: [{
-                text: ("You are a senior engineer. Given these repository files:\n" + $files + "\n\nAnd these recent issues (do not duplicate them):\n" + $existing + "\n\nPropose ONE small, concrete, self-contained coding task or improvement. Respond with ONLY valid JSON containing \"title\" and \"body\" keys.")
+                text: ("You are a senior game developer building Ashes of Uruk, a mobile-friendly HTML5 Canvas tactical grid RPG. Read this ROADMAP:\n" + $roadmap + "\n\nCurrent repository files:\n" + $files + "\n\nRecent issues (do not duplicate):\n" + $existing + "\n\nPick the FIRST unchecked roadmap item not already completed or in recent issues. Write ONE detailed, self-contained GitHub issue with clear acceptance criteria so an AI coding bot can implement it cleanly in a single PR without breaking existing features. Respond with ONLY valid JSON containing \"title\" and \"body\" keys.")
               }]
             }],
             generationConfig: { responseMimeType: "application/json" }
